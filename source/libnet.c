@@ -1365,7 +1365,6 @@ libnet_status route_delete(char *args)
         char *saveptr;
         char nexthop[128]={0};
         char metric[64]={0};
-        int have_destination = 0;
 
         sock = libnet_alloc_socket();
         if (sock == NULL) {
@@ -1421,7 +1420,6 @@ libnet_status route_delete(char *args)
                                 CNL_LOG_ERROR("%s: Unable to parse dst field\n", args);
                                 goto FREE_ROUTE;
                         }
-                        have_destination = 1;
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
@@ -1509,7 +1507,6 @@ libnet_status route_delete(char *args)
                                 CNL_LOG_ERROR("%s: Unable to parse dst field\n", args);
                                 goto FREE_ROUTE;
                         }
-                        have_destination = 1;
                 }
                 token = strtok_r(NULL, " ", &saveptr);
         }
@@ -1519,11 +1516,6 @@ libnet_status route_delete(char *args)
                         CNL_LOG_ERROR("%s: Unable to parse nexthop field\n", args);
                         goto FREE_ROUTE;
                 }
-        }
-
-        if (!have_destination) {
-                CNL_LOG_ERROR("Route delete requires a destination\n");
-                goto FREE_ROUTE;
         }
 
         nl_cache_foreach_filter(route_cache, OBJ_CAST(route), route_delete_cb, (void *)sock);
