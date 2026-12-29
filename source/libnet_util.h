@@ -25,6 +25,14 @@
 extern "C" {
 #endif
 
+struct nl_addr;
+struct nl_cache;
+struct nl_sock;
+struct rtnl_link;
+struct rtnl_neigh;
+struct rtnl_route;
+struct rtnl_rule;
+
 /* stderr by default */
 extern FILE *libnet_flog;
 static inline FILE *get_flog(void) {
