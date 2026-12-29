@@ -618,15 +618,16 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 int libnet_route_table_id(const char *input_str)
 {
         static pthread_mutex_t table_lock = PTHREAD_MUTEX_INITIALIZER;
-        char *scan_end;
         unsigned long numeric;
         int table_id = -1;
 
-        errno = 0;
-        numeric = strtoul(input_str, &scan_end, 0);
-        if (scan_end != input_str && *scan_end == '\0' &&
-            errno == 0 && numeric <= UINT32_MAX)
+        if (input_str == NULL)
+                return -1;
+        if (*input_str >= '0' && *input_str <= '9') {
+                if (libnet_parse_unsigned(input_str, UINT32_MAX, &numeric) != 0)
+                        return -1;
                 return (int)numeric;
+        }
 
         if (pthread_mutex_lock(&table_lock) != 0)
                 return -1;
