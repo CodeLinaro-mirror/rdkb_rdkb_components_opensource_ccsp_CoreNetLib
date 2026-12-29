@@ -750,6 +750,10 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 
         if (libnet_parse_unsigned(str_start, UINT32_MAX,
                                   &numeric_val) != 0) {
+                if (*str_start >= '0' && *str_start <= '9') {
+                        CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
+                        return EINVAL;
+                }
                 table_id = libnet_route_table_id(str_start);
                 if (table_id < 0) {
                         CNL_LOG_ERROR("Unknown table name %s\n", str_start);
