@@ -1377,13 +1377,25 @@ TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
     EXPECT_EQ(CNL_STATUS_SUCCESS,
               route_delete(const_cast<char *>(refreshed.c_str())));
 
-    ASSERT_TRUE(write_tables("100 4294967296\n101 4g\n254 main\n"));
+    ASSERT_TRUE(write_tables("100 4294967296\n0100 4g\n100 WAN\n254 main\n"));
     std::string digit_named = "-4 198.51.121.1/32 dev " +
                               RoutesSuite::interfaceName + " table 4g";
-    EXPECT_EQ(CNL_STATUS_SUCCESS,
+    ASSERT_EQ(CNL_STATUS_SUCCESS,
               route_add(const_cast<char *>(digit_named.c_str())));
+    std::string decimal_table_output =
+        executeSystemCommand(
+                std::string("ip -4 route show table 100 198.51.121.1/32"),
+                &status);
+    EXPECT_EQ(EXIT_SUCCESS, WEXITSTATUS(status));
+    EXPECT_NE(std::string::npos, decimal_table_output.find("198.51.121.1"));
     EXPECT_EQ(CNL_STATUS_SUCCESS,
               route_delete(const_cast<char *>(digit_named.c_str())));
+    std::string case_named = "-4 198.51.121.2/32 dev " +
+                             RoutesSuite::interfaceName + " table wan";
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(case_named.c_str())));
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_delete(const_cast<char *>(case_named.c_str())));
     std::string invalid_route = "-4 198.51.121.1/32 dev " +
                                 RoutesSuite::interfaceName +
                                 " table 4294967296";

@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <netlink/route/neighbour.h>
 #include <netlink/route/link.h>
@@ -659,9 +660,16 @@ int libnet_route_table_id(const char *input_str)
         if (libnet_numeric_token(input_str))
                 return -1;
 
-        table_id = rtnl_route_str2table(input_str);
-        if (table_id >= 0)
-                return table_id;
+        if (strcasecmp(input_str, "unspec") == 0)
+                return RT_TABLE_UNSPEC;
+        if (strcasecmp(input_str, "compat") == 0)
+                return RT_TABLE_COMPAT;
+        if (strcasecmp(input_str, "default") == 0)
+                return RT_TABLE_DEFAULT;
+        if (strcasecmp(input_str, "main") == 0)
+                return RT_TABLE_MAIN;
+        if (strcasecmp(input_str, "local") == 0)
+                return RT_TABLE_LOCAL;
 
         table_file = fopen("/etc/iproute2/rt_tables", "r");
         if (table_file == NULL)
@@ -673,8 +681,14 @@ int libnet_route_table_id(const char *input_str)
                         *comment = '\0';
 
                 errno = 0;
-                numeric = strtoul(line, &scan_end, 0);
-                if (scan_end == line || errno == ERANGE ||
+                name = line;
+                while (isspace((unsigned char)*name))
+                        name++;
+                numeric = strtoul(name, &scan_end,
+                                  name[0] == '0' &&
+                                  (name[1] == 'x' || name[1] == 'X') ?
+                                  16 : 10);
+                if (scan_end == name || errno == ERANGE ||
                     numeric > UINT32_MAX || !isspace((unsigned char)*scan_end))
                         continue;
 
@@ -685,8 +699,7 @@ int libnet_route_table_id(const char *input_str)
                 while (name_end > name && isspace((unsigned char)name_end[-1]))
                         *--name_end = '\0';
 
-                if ((size_t)(name_end - name) == strlen(input_str) &&
-                    memcmp(name, input_str, name_end - name) == 0) {
+                if (strcasecmp(name, input_str) == 0) {
                         table_id = (int)numeric;
                         break;
                 }
