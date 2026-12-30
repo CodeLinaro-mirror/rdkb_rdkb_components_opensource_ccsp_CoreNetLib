@@ -677,6 +677,13 @@ int libnet_route_table_id(const char *input_str)
 
         while (fgets(line, sizeof(line), table_file) != NULL) {
                 char *comment = strchr(line, '#');
+                if (comment == NULL && strchr(line, '\n') == NULL) {
+                        int next;
+                        while ((next = fgetc(table_file)) != '\n' &&
+                               next != EOF)
+                                ;
+                        continue;
+                }
                 if (comment != NULL)
                         *comment = '\0';
 

@@ -1408,6 +1408,16 @@ TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
               route_add(const_cast<char *>(case_named.c_str())));
     EXPECT_EQ(CNL_STATUS_SUCCESS,
               route_delete(const_cast<char *>(case_named.c_str())));
+    std::string overlong_comment =
+        "#" + std::string(254, ' ') + "200 injected\n100 cnltest\n";
+    {
+        std::ofstream output(table_path, std::ios::trunc);
+        output << overlong_comment;
+    }
+    std::string injected = "-4 198.51.121.3/32 dev " +
+                           RoutesSuite::interfaceName + " table injected";
+    EXPECT_NE(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(injected.c_str())));
     std::string invalid_route = "-4 198.51.121.1/32 dev " +
                                 RoutesSuite::interfaceName +
                                 " table 4294967296";
