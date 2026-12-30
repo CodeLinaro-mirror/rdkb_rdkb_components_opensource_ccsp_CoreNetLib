@@ -1368,9 +1368,9 @@ TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
     ASSERT_EQ(CNL_STATUS_SUCCESS,
               route_add(const_cast<char *>(refreshed.c_str())));
     int status = -1;
-    std::string route_output =
-        executeSystemCommand("ip -4 route show table 200 198.51.120.1/32",
-                             &status);
+    std::string route_output = executeSystemCommand(
+            std::string("ip -4 route show table 200 198.51.120.1/32"),
+            &status);
     EXPECT_EQ(EXIT_SUCCESS, WEXITSTATUS(status));
     EXPECT_NE(std::string::npos, route_output.find("198.51.120.1"));
     EXPECT_EQ(CNL_STATUS_SUCCESS,
