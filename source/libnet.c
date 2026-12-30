@@ -174,10 +174,9 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
         size_t read_count;
-        int next;
 
         /*H007*/
-        if (file_name == NULL || buf == NULL || count < 2)
+        if (file_name == NULL || buf == NULL || count == 0)
                 return err;
 
         rc = memset_s(buf, count, 0, count);
@@ -187,25 +186,11 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         if(NULL == fp)
                 return err;
 
-        read_count = fread(buf, sizeof(char), count - 1, fp);
+        read_count = fread(buf, sizeof(char), count, fp);
         if (ferror(fp) || read_count == 0) {
                 fclose(fp);
                 return err;
         }
-
-        next = fgetc(fp);
-        if (ferror(fp)) {
-                fclose(fp);
-                CNL_LOG_ERROR("Unable to inspect %s after read\n", file_name);
-                return err;
-        }
-        if (next != EOF) {
-                fclose(fp);
-                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
-                return err;
-        }
-
-        buf[read_count] = '\0';
         err = CNL_STATUS_SUCCESS;
         fclose(fp);
 
@@ -823,7 +808,10 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
         err = file_read(file_name, raw_mac, sizeof(raw_mac));
         if (err != CNL_STATUS_SUCCESS)
                 return CNL_STATUS_FAILURE;
-        if (strlen(raw_mac) == 18 && raw_mac[17] == '\n')
+        char *terminator = memchr(raw_mac, '\0', sizeof(raw_mac));
+        if (terminator == NULL)
+                return CNL_STATUS_FAILURE;
+        if (terminator == raw_mac + 18 && raw_mac[17] == '\n')
                 raw_mac[17] = '\0';
         if (strlen(raw_mac) != 17)
                 return CNL_STATUS_FAILURE;

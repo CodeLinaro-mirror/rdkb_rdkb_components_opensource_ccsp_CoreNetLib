@@ -195,7 +195,7 @@ static int cli_arg_is_safe(const char *arg, int allow_space)
         if (*p == ' ') {
             if (!allow_space)
                 return 0;
-        } else if (!isalnum(*p) && strchr("._:/-+@", *p) == NULL) {
+        } else if (!isalnum(*p) && strchr("._:/-+@,=%!", *p) == NULL) {
             return 0;
         }
         p++;
