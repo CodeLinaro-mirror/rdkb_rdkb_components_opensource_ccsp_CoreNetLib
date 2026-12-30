@@ -837,6 +837,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetIp)
     std::string cmdOutput = interfaceGetIpSystemCommand(interfaceName);
 
     char *result = interface_get_ip(interfaceName.c_str());
+    ASSERT_NE(nullptr, result);
     EXPECT_STREQ(result, cmdOutput.c_str());
     std::string saved = result;
     struct in_addr unrelated = { htonl(0xc0000201) };
@@ -1356,12 +1357,24 @@ TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
     ASSERT_TRUE(write_tables("200 cnltest\n254 main\n"));
     std::string refreshed = "-4 198.51.120.1/32 dev " +
                             RoutesSuite::interfaceName + " table cnltest";
-    EXPECT_EQ(CNL_STATUS_SUCCESS,
+    ASSERT_EQ(CNL_STATUS_SUCCESS,
               route_add(const_cast<char *>(refreshed.c_str())));
+    int status = -1;
+    std::string route_output =
+        executeSystemCommand("ip -4 route show table 200 198.51.120.1/32",
+                             &status);
+    EXPECT_EQ(EXIT_SUCCESS, WEXITSTATUS(status));
+    EXPECT_NE(std::string::npos, route_output.find("198.51.120.1"));
     EXPECT_EQ(CNL_STATUS_SUCCESS,
               route_delete(const_cast<char *>(refreshed.c_str())));
 
-    ASSERT_TRUE(write_tables("100 4294967296\n254 main\n"));
+    ASSERT_TRUE(write_tables("100 4294967296\n101 4g\n254 main\n"));
+    std::string digit_named = "-4 198.51.121.1/32 dev " +
+                              RoutesSuite::interfaceName + " table 4g";
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(digit_named.c_str())));
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_delete(const_cast<char *>(digit_named.c_str())));
     std::string invalid_route = "-4 198.51.121.1/32 dev " +
                                 RoutesSuite::interfaceName +
                                 " table 4294967296";

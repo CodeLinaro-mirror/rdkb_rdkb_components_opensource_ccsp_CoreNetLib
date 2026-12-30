@@ -16,8 +16,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <ctype.h>
 #include <errno.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +51,33 @@ static int libnet_parse_unsigned(const char *input, unsigned long maximum,
 
         *output = value;
         return 0;
+}
+
+static int libnet_numeric_token(const char *input)
+{
+        const unsigned char *p = (const unsigned char *)input;
+        int seen = 0;
+
+        if (p == NULL || *p == '\0')
+                return 0;
+        if (*p == '-' || *p == '+') {
+                p++;
+                if (*p == '\0')
+                        return 1;
+        }
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+                p += 2;
+                while (isxdigit(*p)) {
+                        seen = 1;
+                        p++;
+                }
+        } else {
+                while (isdigit(*p)) {
+                        seen = 1;
+                        p++;
+                }
+        }
+        return seen && *p == '\0';
 }
 
 int libnet_connect(struct nl_sock *socket, int proto)
@@ -617,25 +644,54 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 /*H004*/
 int libnet_route_table_id(const char *input_str)
 {
-        static pthread_mutex_t table_lock = PTHREAD_MUTEX_INITIALIZER;
         unsigned long numeric;
+        char line[256];
+        FILE *table_file;
         int table_id = -1;
+        char *scan_end;
+        char *name;
+        char *name_end;
 
         if (input_str == NULL)
                 return -1;
-        if (*input_str >= '0' && *input_str <= '9') {
-                if (libnet_parse_unsigned(input_str, UINT32_MAX, &numeric) != 0)
-                        return -1;
+        if (libnet_parse_unsigned(input_str, UINT32_MAX, &numeric) == 0)
                 return (int)numeric;
-        }
-
-        if (pthread_mutex_lock(&table_lock) != 0)
+        if (libnet_numeric_token(input_str))
                 return -1;
 
-        (void)rtnl_route_read_table_names("/etc/iproute2/rt_tables");
         table_id = rtnl_route_str2table(input_str);
+        if (table_id >= 0)
+                return table_id;
 
-        pthread_mutex_unlock(&table_lock);
+        table_file = fopen("/etc/iproute2/rt_tables", "r");
+        if (table_file == NULL)
+                return -1;
+
+        while (fgets(line, sizeof(line), table_file) != NULL) {
+                char *comment = strchr(line, '#');
+                if (comment != NULL)
+                        *comment = '\0';
+
+                errno = 0;
+                numeric = strtoul(line, &scan_end, 0);
+                if (scan_end == line || errno == ERANGE ||
+                    numeric > UINT32_MAX || !isspace((unsigned char)*scan_end))
+                        continue;
+
+                name = scan_end;
+                while (isspace((unsigned char)*name))
+                        name++;
+                name_end = name + strlen(name);
+                while (name_end > name && isspace((unsigned char)name_end[-1]))
+                        *--name_end = '\0';
+
+                if ((size_t)(name_end - name) == strlen(input_str) &&
+                    memcmp(name, input_str, name_end - name) == 0) {
+                        table_id = (int)numeric;
+                        break;
+                }
+        }
+        fclose(table_file);
         return table_id;
 }
 
@@ -750,7 +806,7 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 
         if (libnet_parse_unsigned(str_start, UINT32_MAX,
                                   &numeric_val) != 0) {
-                if (*str_start >= '0' && *str_start <= '9') {
+                if (libnet_numeric_token(str_start)) {
                         CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
                         return EINVAL;
                 }
