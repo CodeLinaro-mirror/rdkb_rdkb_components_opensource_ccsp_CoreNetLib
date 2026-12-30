@@ -92,6 +92,25 @@ static inline int cnl_config_format(char *output, size_t output_size,
         if (output == NULL || output_size == 0 || format == NULL)
                 return -1;
 
+#define CNL_FORMAT_VALUE(value) do {                                    \
+        if (width_star && precision_star)                              \
+                written = snprintf(output + used, output_size - used,  \
+                                   spec, width_value, precision_value,  \
+                                   (value));                           \
+        else if (width_star)                                           \
+                written = snprintf(output + used, output_size - used,  \
+                                   spec, width_value, (value));        \
+        else if (precision_star)                                       \
+                written = snprintf(output + used, output_size - used,  \
+                                   spec, precision_value, (value));     \
+        else                                                           \
+                written = snprintf(output + used, output_size - used,  \
+                                   spec, (value));                     \
+        if (written < 0 || (size_t)written >= output_size - used)      \
+                goto invalid;                                          \
+        used += (size_t)written;                                       \
+} while (0)
+
         va_start(args, format);
         for (p = format; *p != '\0'; p++) {
                 if (*p != '%') {
@@ -114,6 +133,10 @@ static inline int cnl_config_format(char *output, size_t output_size,
                 } length = CNL_LENGTH_DEFAULT;
 
                 int precision = -1;
+                int width_star = 0;
+                int width_value = 0;
+                int precision_star = 0;
+                int precision_value = 0;
                 p++;
                 if (*p == '%') {
                         if (used + 1 >= output_size)
@@ -124,12 +147,24 @@ static inline int cnl_config_format(char *output, size_t output_size,
 
                 while (strchr("-+ #0", *p) != NULL && *p != '\0')
                         p++;
+                if (*p == '*') {
+                        width_star = 1;
+                        width_value = va_arg(args, int);
+                        p++;
+                }
                 while (*p >= '0' && *p <= '9')
                         p++;
                 if (*p == '.') {
                         p++;
                         precision = 0;
-                        while (*p >= '0' && *p <= '9') {
+                        if (*p == '*') {
+                                precision_star = 1;
+                                precision_value = va_arg(args, int);
+                                precision = precision_value;
+                                p++;
+                        }
+                        while (!precision_star &&
+                               *p >= '0' && *p <= '9') {
                                 precision = precision * 10 + (*p - '0');
                                 p++;
                         }
@@ -177,75 +212,44 @@ static inline int cnl_config_format(char *output, size_t output_size,
                                     precision >= 0 ? (size_t)precision : 0,
                                     precision >= 0, interface_field))
                                 goto invalid;
-                        written = snprintf(output + used, output_size - used,
-                                           spec, value);
-                        if (written < 0 ||
-                            (size_t)written >= output_size - used)
-                                goto invalid;
-                        used += (size_t)written;
+                        CNL_FORMAT_VALUE(value);
                 } else if (*p == 'd' || *p == 'i') {
                         if (length == CNL_LENGTH_L)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, long));
+                                CNL_FORMAT_VALUE(va_arg(args, long));
                         else if (length == CNL_LENGTH_LL)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, long long));
+                                CNL_FORMAT_VALUE(va_arg(args, long long));
                         else if (length == CNL_LENGTH_Z)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, ssize_t));
+                                CNL_FORMAT_VALUE(va_arg(args, ssize_t));
                         else if (length == CNL_LENGTH_J)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, intmax_t));
+                                CNL_FORMAT_VALUE(va_arg(args, intmax_t));
                         else if (length == CNL_LENGTH_T)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, ptrdiff_t));
+                                CNL_FORMAT_VALUE(va_arg(args, ptrdiff_t));
                         else
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, int));
-                        if (written < 0 ||
-                            (size_t)written >= output_size - used)
-                                goto invalid;
-                        used += (size_t)written;
+                                CNL_FORMAT_VALUE(va_arg(args, int));
                 } else if (*p == 'u' || *p == 'o' ||
                            *p == 'x' || *p == 'X') {
                         if (length == CNL_LENGTH_L)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec,
-                                                   va_arg(args, unsigned long));
+                                CNL_FORMAT_VALUE(
+                                        va_arg(args, unsigned long));
                         else if (length == CNL_LENGTH_LL)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec,
-                                                   va_arg(args,
-                                                          unsigned long long));
+                                CNL_FORMAT_VALUE(
+                                        va_arg(args, unsigned long long));
                         else if (length == CNL_LENGTH_Z)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec, va_arg(args, size_t));
+                                CNL_FORMAT_VALUE(va_arg(args, size_t));
                         else if (length == CNL_LENGTH_J)
-                                written = snprintf(output + used, output_size - used,
-                                                   spec,
-                                                   va_arg(args, uintmax_t));
+                                CNL_FORMAT_VALUE(va_arg(args, uintmax_t));
                         else if (length == CNL_LENGTH_T)
                                 goto invalid;
                         else
-                                written = snprintf(output + used, output_size - used,
-                                                   spec,
-                                                   va_arg(args, unsigned int));
-                        if (written < 0 ||
-                            (size_t)written >= output_size - used)
-                                goto invalid;
-                        used += (size_t)written;
+                                CNL_FORMAT_VALUE(
+                                        va_arg(args, unsigned int));
                 } else if (*p == 'c' &&
                            length == CNL_LENGTH_DEFAULT) {
                         int value = va_arg(args, int);
                         char one[2] = { (char)value, '\0' };
                         if (!cnl_config_token_valid(one))
                                 goto invalid;
-                        written = snprintf(output + used, output_size - used,
-                                           spec, value);
-                        if (written < 0 ||
-                            (size_t)written >= output_size - used)
-                                goto invalid;
-                        used += (size_t)written;
+                        CNL_FORMAT_VALUE(value);
                 } else {
                         goto invalid;
                 }
@@ -259,6 +263,7 @@ invalid:
         output[0] = '\0';
         va_end(args);
         return -1;
+#undef CNL_FORMAT_VALUE
 }
 
 typedef enum {
