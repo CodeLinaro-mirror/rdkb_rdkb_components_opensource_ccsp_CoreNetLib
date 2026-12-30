@@ -718,6 +718,24 @@ TEST(FileReadTest, PreservesTrailingNewlines)
     EXPECT_EQ(0, memcmp(prefix, contents, sizeof(prefix)));
 }
 
+TEST(FileReadTest, RejectsEmptyAndReadErrors)
+{
+    char empty_path[] = "/tmp/corenetlib-empty-XXXXXX";
+    char output[8] = {0};
+    int fd = mkstemp(empty_path);
+    struct RemoveFile {
+        const char *name;
+        ~RemoveFile() { unlink(name); }
+    };
+
+    ASSERT_GE(fd, 0);
+    RemoveFile cleanup = { empty_path };
+    ASSERT_EQ(0, close(fd));
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              file_read(empty_path, output, sizeof(output)));
+    EXPECT_EQ(CNL_STATUS_FAILURE, file_read("/tmp", output, sizeof(output)));
+}
+
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
 {
     std::string interfaceName = testNS::ephimeralInterfaceName;
