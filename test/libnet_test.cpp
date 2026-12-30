@@ -18,8 +18,14 @@
 #include <iostream>
 #include <string>
 #include <cstdio>
+#include <fstream>
+#include <thread>
+#include <vector>
+#include <atomic>
+#include <iterator>
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
 
 #include "TestUtils.hpp"
@@ -830,7 +836,12 @@ TEST_F(InterfaceTestSuite, InterfaceGetIp)
 
     std::string cmdOutput = interfaceGetIpSystemCommand(interfaceName);
 
-    EXPECT_STREQ(interface_get_ip(interfaceName.c_str()), cmdOutput.c_str());
+    char *result = interface_get_ip(interfaceName.c_str());
+    EXPECT_STREQ(result, cmdOutput.c_str());
+    std::string saved = result;
+    struct in_addr unrelated = { htonl(0xc0000201) };
+    (void)inet_ntoa(unrelated);
+    EXPECT_STREQ(saved.c_str(), result);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceGetIpNull)
@@ -1293,6 +1304,74 @@ public:
 
 std::string RoutesSuite::interfaceName = testNS::ephimeralInterfaceName;
 std::string RoutesSuite::interfaceType = testNS::ephimeralInterfaceType;
+
+TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
+{
+    if (getenv("CORENETLIB_PRIVATE_RT_TABLES") == NULL)
+        GTEST_SKIP();
+
+    const char *table_path = "/etc/iproute2/rt_tables";
+    std::ifstream saved_stream(table_path);
+    ASSERT_TRUE(saved_stream.is_open());
+    std::string saved((std::istreambuf_iterator<char>(saved_stream)),
+                      std::istreambuf_iterator<char>());
+    struct RestoreTableFile {
+        const char *path;
+        std::string contents;
+        ~RestoreTableFile()
+        {
+            std::ofstream output(path, std::ios::trunc);
+            output << contents;
+        }
+    } restore = { table_path, saved };
+    (void)restore;
+
+    auto write_tables = [table_path](const char *contents) {
+        std::ofstream output(table_path, std::ios::trunc);
+        output << contents;
+        return output.good();
+    };
+
+    ASSERT_TRUE(write_tables("100 cnltest\n254 main\n"));
+    std::atomic<int> failures(0);
+    std::vector<std::thread> workers;
+    for (int worker = 0; worker < 4; worker++) {
+        workers.emplace_back([&, worker] {
+            for (int route = 0; route < 10; route++) {
+                char args[160];
+                snprintf(args, sizeof(args),
+                         "-4 198.51.%d.%d/32 dev %s table cnltest",
+                         110 + worker, route + 1,
+                         RoutesSuite::interfaceName.c_str());
+                if (route_add(args) != CNL_STATUS_SUCCESS ||
+                    route_delete(args) != CNL_STATUS_SUCCESS)
+                    failures++;
+            }
+        });
+    }
+    for (auto &worker : workers)
+        worker.join();
+    EXPECT_EQ(0, failures.load());
+
+    ASSERT_TRUE(write_tables("200 cnltest\n254 main\n"));
+    std::string refreshed = "-4 198.51.120.1/32 dev " +
+                            RoutesSuite::interfaceName + " table cnltest";
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(refreshed.c_str())));
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_delete(const_cast<char *>(refreshed.c_str())));
+
+    ASSERT_TRUE(write_tables("100 4294967296\n254 main\n"));
+    std::string invalid_route = "-4 198.51.121.1/32 dev " +
+                                RoutesSuite::interfaceName +
+                                " table 4294967296";
+    std::string invalid_rule = "-4 iif " + RoutesSuite::interfaceName +
+                               " lookup 4294967296";
+    EXPECT_NE(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(invalid_route.c_str())));
+    EXPECT_NE(CNL_STATUS_SUCCESS,
+              rule_add(const_cast<char *>(invalid_rule.c_str())));
+}
 
 TEST_F(RoutesSuite, AddRoute)
 {
