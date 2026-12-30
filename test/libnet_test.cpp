@@ -17,6 +17,7 @@
 */
 #include <iostream>
 #include <string>
+#include <cstdio>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -679,6 +680,20 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     int sz = sizeof(mac);
 
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
+}
+
+TEST(FileReadTest, RejectsMultipleTrailingNewlines)
+{
+    const char *path = "/tmp/corenetlib-double-newline";
+    const char contents[] = "02:00:00:00:00:01\n\n";
+    char output[19] = {0};
+    FILE *file = fopen(path, "w");
+
+    ASSERT_NE(nullptr, file);
+    ASSERT_EQ(sizeof(contents) - 1, fwrite(contents, 1, sizeof(contents) - 1, file));
+    ASSERT_EQ(0, fclose(file));
+    EXPECT_EQ(CNL_STATUS_FAILURE, file_read(path, output, sizeof(output)));
+    remove(path);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
