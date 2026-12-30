@@ -2156,12 +2156,21 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
         struct bridge_info *bridge = arg;
         char name[IFNAMSIZ] = {0};
 
+        if (bridge->slave_count < 0)
+                return;
+
         ifindex = rtnl_link_get_ifindex((struct rtnl_link *)match);
         if (0 >= ifindex)
                 return;
         if (!rtnl_link_i2name(bridge->link_cache, ifindex, name, sizeof(name)))
                 CNL_LOG_ERROR("Interface index %d does not exist\n",
                               ifindex);
+        /*H005*/
+        if (bridge->slave_count >= MAX_SLAVE_COUNT) {
+                CNL_LOG_ERROR("Too many bridge slaves while reading %s\n", name);
+                bridge->slave_count = -1;
+                return;
+        }
         bridge->slave_name[bridge->slave_count++] = strdup(name);
 }
 
@@ -2214,6 +2223,11 @@ libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
                                 (void *)bridge);
 
         rtnl_link_put(link);
+        if (bridge->slave_count < 0) {
+                bridge->slave_count = MAX_SLAVE_COUNT;
+                bridge_free_info(bridge);
+                goto FREE_CACHE;
+        }
         err = CNL_STATUS_SUCCESS;
 FREE_CACHE:
         nl_cache_free(link_cache);
@@ -2296,9 +2310,16 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
         // Fetch the interface index and retrieve the interface name
         int ifindex = rtnl_neigh_get_ifindex((struct rtnl_neigh *) match);
         // Allocate a link cache using the socket
-        struct nl_cache *link_cache;
-        if (rtnl_link_alloc_cache(sock, AF_UNSPEC, &link_cache) < 0) {
+        struct nl_cache *link_cache = NULL;
+        if (rtnl_link_alloc_cache(sock, AF_UNSPEC, &link_cache) < 0 ||
+            link_cache == NULL) {
+                /*H006*/
                 CNL_LOG_ERROR("Unable to allocate rtnl link cache\n");
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
+                neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
+                neigh_info->neigh_arr[neigh_info->neigh_count].mac = NULL;
+                return;
         }
         struct rtnl_link *link = rtnl_link_get(link_cache, ifindex);
         if (link) {
