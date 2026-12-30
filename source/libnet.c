@@ -56,7 +56,7 @@ static int cnl_ifname_valid(const char *name)
         for (p = name; *p != '\0'; p++) {
                 if (isspace((unsigned char)*p) ||
                     iscntrl((unsigned char)*p) ||
-                    strchr("/,=", *p) != NULL)
+                    *p == '/')
                         return 0;
         }
         return 1;
@@ -73,6 +73,53 @@ static int append_route_field(char *output, size_t output_size,
 
         return written < 0 || (size_t)written >= output_size - used ?
                 -1 : 0;
+}
+
+static int libnet_route_set_nexthop(struct rtnl_route *route,
+                                    const char *device, const char *gateway,
+                                    struct nl_cache *link_cache)
+{
+        struct rtnl_nexthop *nexthop;
+        struct nl_addr *address = NULL;
+        int ifindex;
+        int err;
+
+        if (*device == '\0' && *gateway == '\0')
+                return 0;
+
+        nexthop = rtnl_route_nh_alloc();
+        if (nexthop == NULL)
+                return ENOMEM;
+
+        if (*device != '\0') {
+                ifindex = rtnl_link_name2i(link_cache, device);
+                if (ifindex <= 0) {
+                        err = ENOENT;
+                        goto fail;
+                }
+                rtnl_route_nh_set_ifindex(nexthop, ifindex);
+        }
+
+        if (*gateway != '\0') {
+                err = libnet_addr_parse(gateway,
+                                        rtnl_route_get_family(route), &address);
+                if (err != 0)
+                        goto fail;
+                if (rtnl_route_get_family(route) == AF_MPLS)
+                        rtnl_route_nh_set_via(nexthop, address);
+                else
+                        rtnl_route_nh_set_gateway(nexthop, address);
+                nl_addr_put(address);
+        }
+
+        rtnl_route_add_nexthop(route, nexthop);
+        return 0;
+
+fail:
+        if (address != NULL)
+                nl_addr_put(address);
+        rtnl_route_nh_free(nexthop);
+        return err;
 }
 
 /**
@@ -1146,7 +1193,8 @@ libnet_status route_add(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[128]={0};
+        char device[IFNAMSIZ]={0};
+        char gateway[INET6_ADDRSTRLEN]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1201,21 +1249,21 @@ libnet_status route_add(char *args)
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_ifname_valid(token) ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "dev=", token) != 0) {
+                                    strlen(token) >= sizeof(device)) {
                                         CNL_LOG_ERROR("Invalid route device\n");
                                         goto FREE_ROUTE;
                                 }
+                                strcpy_s(device, sizeof(device), token);
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_config_token_valid(token) ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "via=", token) != 0) {
+                                    strlen(token) >= sizeof(gateway)) {
                                         CNL_LOG_ERROR("Invalid route gateway\n");
                                         goto FREE_ROUTE;
                                 }
+                                strcpy_s(gateway, sizeof(gateway), token);
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1288,7 +1336,7 @@ libnet_status route_add(char *args)
                 token = strtok_r(NULL, " ", &saveptr);
         }
 
-        if (libnet_route_parse_nexthop(route, nexthop, link_cache) != 0) {
+        if (libnet_route_set_nexthop(route, device, gateway, link_cache) != 0) {
                 CNL_LOG_ERROR("%s: Unable to parse nexthop field\n", args);
                 goto FREE_ROUTE;
         }
@@ -1341,7 +1389,8 @@ libnet_status route_delete(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[128]={0};
+        char device[IFNAMSIZ]={0};
+        char gateway[INET6_ADDRSTRLEN]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1402,21 +1451,21 @@ libnet_status route_delete(char *args)
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_ifname_valid(token) ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "dev=", token) != 0) {
+                                    strlen(token) >= sizeof(device)) {
                                         CNL_LOG_ERROR("Invalid route device\n");
                                         goto FREE_ROUTE;
                                 }
+                                strcpy_s(device, sizeof(device), token);
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_config_token_valid(token) ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "via=", token) != 0) {
+                                    strlen(token) >= sizeof(gateway)) {
                                         CNL_LOG_ERROR("Invalid route gateway\n");
                                         goto FREE_ROUTE;
                                 }
+                                strcpy_s(gateway, sizeof(gateway), token);
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1489,11 +1538,9 @@ libnet_status route_delete(char *args)
                 token = strtok_r(NULL, " ", &saveptr);
         }
 
-        if (strlen(nexthop) > 0) {
-                if (libnet_route_parse_nexthop(route, nexthop, link_cache) != 0) {
-                        CNL_LOG_ERROR("%s: Unable to parse nexthop field\n", args);
-                        goto FREE_ROUTE;
-                }
+        if (libnet_route_set_nexthop(route, device, gateway, link_cache) != 0) {
+                CNL_LOG_ERROR("%s: Unable to parse nexthop field\n", args);
+                goto FREE_ROUTE;
         }
 
         nl_cache_foreach_filter(route_cache, OBJ_CAST(route), route_delete_cb, (void *)sock);
