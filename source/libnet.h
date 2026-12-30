@@ -22,9 +22,11 @@
 #include <net/if.h>
 #endif
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/types.h>
 #define IP_ARG_SIZE 512
 
 /*
@@ -53,7 +55,7 @@ static inline int cnl_config_token_valid(const char *token)
                 if ((*p >= '0' && *p <= '9') ||
                     (*p >= 'A' && *p <= 'Z') ||
                     (*p >= 'a' && *p <= 'z') ||
-                    strchr("_.:/-", *p) != NULL) {
+                    strchr("_.:/-+@", *p) != NULL) {
                         p++;
                         continue;
                 }
@@ -67,6 +69,7 @@ static inline int cnl_config_format(char *output, size_t output_size,
 {
         va_list args;
         const char *p;
+        char spec[64];
         size_t used = 0;
         int written;
 
@@ -82,33 +85,132 @@ static inline int cnl_config_format(char *output, size_t output_size,
                         continue;
                 }
 
+                const char *spec_start = p;
+                enum {
+                        CNL_LENGTH_DEFAULT,
+                        CNL_LENGTH_H,
+                        CNL_LENGTH_HH,
+                        CNL_LENGTH_L,
+                        CNL_LENGTH_LL,
+                        CNL_LENGTH_Z,
+                        CNL_LENGTH_J,
+                        CNL_LENGTH_T
+                } length = CNL_LENGTH_DEFAULT;
+
                 p++;
                 if (*p == '%') {
                         if (used + 1 >= output_size)
                                 goto invalid;
                         output[used++] = '%';
-                } else if (*p == 's') {
+                        continue;
+                }
+
+                while (strchr("-+ #0", *p) != NULL && *p != '\0')
+                        p++;
+                while (*p >= '0' && *p <= '9')
+                        p++;
+                if (*p == '.') {
+                        p++;
+                        while (*p >= '0' && *p <= '9')
+                                p++;
+                }
+
+                if (*p == 'h') {
+                        length = CNL_LENGTH_H;
+                        if (p[1] == 'h') {
+                                length = CNL_LENGTH_HH;
+                                p++;
+                        }
+                        p++;
+                } else if (*p == 'l') {
+                        length = CNL_LENGTH_L;
+                        if (p[1] == 'l') {
+                                length = CNL_LENGTH_LL;
+                                p++;
+                        }
+                        p++;
+                } else if (*p == 'z' || *p == 'j' || *p == 't') {
+                        length = *p == 'z' ? CNL_LENGTH_Z :
+                                 *p == 'j' ? CNL_LENGTH_J : CNL_LENGTH_T;
+                        p++;
+                } else if (*p == 'L') {
+                        goto invalid;
+                }
+
+                if (*p == '\0' || (size_t)(p - spec_start + 1) >= sizeof(spec))
+                        goto invalid;
+                memcpy(spec, spec_start, (size_t)(p - spec_start + 1));
+                spec[p - spec_start + 1] = '\0';
+
+                if (*p == 's') {
                         const char *value = va_arg(args, const char *);
                         if (!cnl_config_token_valid(value))
                                 goto invalid;
                         written = snprintf(output + used, output_size - used,
-                                           "%s", value);
+                                           spec, value);
                         if (written < 0 ||
                             (size_t)written >= output_size - used)
                                 goto invalid;
                         used += (size_t)written;
-                } else if (*p == 'd') {
+                } else if (*p == 'd' || *p == 'i') {
+                        if (length == CNL_LENGTH_L)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, long));
+                        else if (length == CNL_LENGTH_LL)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, long long));
+                        else if (length == CNL_LENGTH_Z)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, ssize_t));
+                        else if (length == CNL_LENGTH_J)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, intmax_t));
+                        else if (length == CNL_LENGTH_T)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, ptrdiff_t));
+                        else
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, int));
+                        if (written < 0 ||
+                            (size_t)written >= output_size - used)
+                                goto invalid;
+                        used += (size_t)written;
+                } else if (*p == 'u' || *p == 'o' ||
+                           *p == 'x' || *p == 'X') {
+                        if (length == CNL_LENGTH_L)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec,
+                                                   va_arg(args, unsigned long));
+                        else if (length == CNL_LENGTH_LL)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec,
+                                                   va_arg(args,
+                                                          unsigned long long));
+                        else if (length == CNL_LENGTH_Z)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec, va_arg(args, size_t));
+                        else if (length == CNL_LENGTH_J)
+                                written = snprintf(output + used, output_size - used,
+                                                   spec,
+                                                   va_arg(args, uintmax_t));
+                        else if (length == CNL_LENGTH_T)
+                                goto invalid;
+                        else
+                                written = snprintf(output + used, output_size - used,
+                                                   spec,
+                                                   va_arg(args, unsigned int));
+                        if (written < 0 ||
+                            (size_t)written >= output_size - used)
+                                goto invalid;
+                        used += (size_t)written;
+                } else if (*p == 'c' &&
+                           length == CNL_LENGTH_DEFAULT) {
                         int value = va_arg(args, int);
-                        written = snprintf(output + used, output_size - used,
-                                           "%d", value);
-                        if (written < 0 ||
-                            (size_t)written >= output_size - used)
+                        char one[2] = { (char)value, '\0' };
+                        if (!cnl_config_token_valid(one))
                                 goto invalid;
-                        used += (size_t)written;
-                } else if (*p == 'u') {
-                        unsigned int value = va_arg(args, unsigned int);
                         written = snprintf(output + used, output_size - used,
-                                           "%u", value);
+                                           spec, value);
                         if (written < 0 ||
                             (size_t)written >= output_size - used)
                                 goto invalid;
