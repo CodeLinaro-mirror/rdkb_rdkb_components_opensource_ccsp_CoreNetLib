@@ -39,6 +39,7 @@ struct neighbour_cb_data {
         struct neighbour_info *neigh_info;
         struct nl_sock *sock;
         int af_filter;                     // Address family filter: 0 for no filter, or AF_INET/AF_INET6.
+        int failed;
     };
 
 FILE *libnet_flog = NULL;
@@ -2347,6 +2348,7 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
             link_cache == NULL) {
                 /*H006*/
                 CNL_LOG_ERROR("Unable to allocate rtnl link cache\n");
+                cb_data->failed = 1;
                 free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
                 neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
                 free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
@@ -2444,7 +2446,12 @@ libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if
                     CNL_LOG_ERROR("Invalid interface name: %s\n", if_name);
                 }
         }
-        struct neighbour_cb_data cb_data = { .neigh_info = arr, .sock = sock, .af_filter = af_filter };
+        struct neighbour_cb_data cb_data = {
+                .neigh_info = arr,
+                .sock = sock,
+                .af_filter = af_filter,
+                .failed = 0
+        };
 
         nl_cache_foreach_filter(neigh_cache, OBJ_CAST(neigh),
                                 neighbour_get_cb, (void *)&cb_data);
@@ -2452,7 +2459,8 @@ libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if
                 nl_addr_put(nl_mac_addr);
         rtnl_neigh_put(neigh);
         nl_cache_put(neigh_cache);
-        err = CNL_STATUS_SUCCESS;
+        if (!cb_data.failed)
+                err = CNL_STATUS_SUCCESS;
 FREE_SOCKET:
         nl_socket_free(sock);
 
