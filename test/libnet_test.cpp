@@ -684,11 +684,11 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
 }
 
-TEST(FileReadTest, RejectsMultipleTrailingNewlines)
+TEST(FileReadTest, PreservesTrailingNewlines)
 {
     const char contents[] = "02:00:00:00:00:01\n\n";
     char path[] = "/tmp/corenetlib-double-newline-XXXXXX";
-    char output[19] = {0};
+    char output[sizeof(contents)] = {0};
     int fd = mkstemp(path);
     struct RemoveFile {
         const char *name;
@@ -701,7 +701,8 @@ TEST(FileReadTest, RejectsMultipleTrailingNewlines)
     int close_result = close(fd);
     ASSERT_EQ(sizeof(contents) - 1, static_cast<size_t>(bytes_written));
     ASSERT_EQ(0, close_result);
-    EXPECT_EQ(CNL_STATUS_FAILURE, file_read(path, output, sizeof(output)));
+    EXPECT_EQ(CNL_STATUS_SUCCESS, file_read(path, output, sizeof(output)));
+    EXPECT_EQ(0, memcmp(output, contents, sizeof(contents) - 1));
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
