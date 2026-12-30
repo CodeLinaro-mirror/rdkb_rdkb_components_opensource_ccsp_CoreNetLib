@@ -1437,6 +1437,13 @@ TEST_F(RoutesSuite, ConcurrentTableLookupAndRefresh)
                            RoutesSuite::interfaceName + " table injected";
     EXPECT_NE(CNL_STATUS_SUCCESS,
               route_add(const_cast<char *>(injected.c_str())));
+    ASSERT_TRUE(write_tables("100 finaltable"));
+    std::string final_line = "-4 198.51.121.4/32 dev " +
+                             RoutesSuite::interfaceName + " table finaltable";
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_add(const_cast<char *>(final_line.c_str())));
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              route_delete(const_cast<char *>(final_line.c_str())));
     std::string invalid_route = "-4 198.51.121.1/32 dev " +
                                 RoutesSuite::interfaceName +
                                 " table 4294967296";
