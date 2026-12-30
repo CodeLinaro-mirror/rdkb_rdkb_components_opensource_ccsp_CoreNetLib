@@ -796,7 +796,7 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 
         if (!cnl_ifname_valid(if_name))
                 return CNL_STATUS_FAILURE;
-        if (size < 18)
+        if (mac == NULL || size < 18)
                 return CNL_STATUS_FAILURE;
 
         rc = sprintf_s(file_name, sizeof(file_name), "/sys/class/net/%s/address", if_name);
