@@ -152,37 +152,12 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
                 CNL_LOG_ERROR("Unable to inspect %s after read\n", file_name);
                 return err;
         }
-        if (next != EOF &&
-            (next != '\n' || buf[read_count - 1] == '\n')) {
+        if (next != EOF) {
                 fclose(fp);
                 CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
                 return err;
         }
-        if (next == '\n') {
-                int after_newline = fgetc(fp);
-                if (ferror(fp)) {
-                        fclose(fp);
-                        CNL_LOG_ERROR("Unable to inspect %s after newline\n",
-                                      file_name);
-                        return err;
-                }
-                if (after_newline != EOF) {
-                        fclose(fp);
-                        CNL_LOG_ERROR("Read buffer is too small for %s\n",
-                                      file_name);
-                        return err;
-                }
-        }
 
-        if (buf[read_count - 1] == '\n') {
-                if (read_count > 1 && buf[read_count - 2] == '\n') {
-                        fclose(fp);
-                        CNL_LOG_ERROR("Read buffer has multiple trailing newlines for %s\n",
-                                      file_name);
-                        return err;
-                }
-                read_count--;
-        }
         buf[read_count] = '\0';
         err = CNL_STATUS_SUCCESS;
         fclose(fp);
@@ -783,6 +758,7 @@ libnet_status interface_set_mtu(const char *if_name, char *val)
 libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 {
         char file_name[64] = {0};
+        char raw_mac[19] = {0};
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
 
@@ -797,9 +773,16 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
                 return CNL_STATUS_FAILURE;
         }
 
-        err = file_read(file_name, mac, size);
-        return err == CNL_STATUS_SUCCESS && strlen(mac) == 17 ?
-                CNL_STATUS_SUCCESS : CNL_STATUS_FAILURE;
+        err = file_read(file_name, raw_mac, sizeof(raw_mac));
+        if (err != CNL_STATUS_SUCCESS)
+                return CNL_STATUS_FAILURE;
+        if (strlen(raw_mac) == 18 && raw_mac[17] == '\n')
+                raw_mac[17] = '\0';
+        if (strlen(raw_mac) != 17)
+                return CNL_STATUS_FAILURE;
+
+        memcpy(mac, raw_mac, 18);
+        return CNL_STATUS_SUCCESS;
 }
 
 /**
