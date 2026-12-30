@@ -18,6 +18,8 @@
 #include <iostream>
 #include <string>
 #include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -684,16 +686,22 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
 
 TEST(FileReadTest, RejectsMultipleTrailingNewlines)
 {
-    const char *path = "/tmp/corenetlib-double-newline";
     const char contents[] = "02:00:00:00:00:01\n\n";
+    char path[] = "/tmp/corenetlib-double-newline-XXXXXX";
     char output[19] = {0};
-    FILE *file = fopen(path, "w");
+    int fd = mkstemp(path);
+    struct RemoveFile {
+        const char *name;
+        ~RemoveFile() { unlink(name); }
+    };
 
-    ASSERT_NE(nullptr, file);
-    ASSERT_EQ(sizeof(contents) - 1, fwrite(contents, 1, sizeof(contents) - 1, file));
-    ASSERT_EQ(0, fclose(file));
+    ASSERT_GE(fd, 0);
+    RemoveFile cleanup = { path };
+    ssize_t bytes_written = write(fd, contents, sizeof(contents) - 1);
+    int close_result = close(fd);
+    ASSERT_EQ(sizeof(contents) - 1, static_cast<size_t>(bytes_written));
+    ASSERT_EQ(0, close_result);
     EXPECT_EQ(CNL_STATUS_FAILURE, file_read(path, output, sizeof(output)));
-    remove(path);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)

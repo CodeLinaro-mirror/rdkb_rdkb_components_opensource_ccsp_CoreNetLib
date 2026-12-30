@@ -145,16 +145,31 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         }
 
         next = fgetc(fp);
+        if (ferror(fp)) {
+                fclose(fp);
+                CNL_LOG_ERROR("Unable to inspect %s after read\n", file_name);
+                return err;
+        }
         if (next != EOF &&
             (next != '\n' || buf[read_count - 1] == '\n')) {
                 fclose(fp);
                 CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
                 return err;
         }
-        if (next == '\n' && fgetc(fp) != EOF) {
-                fclose(fp);
-                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
-                return err;
+        if (next == '\n') {
+                int after_newline = fgetc(fp);
+                if (ferror(fp)) {
+                        fclose(fp);
+                        CNL_LOG_ERROR("Unable to inspect %s after newline\n",
+                                      file_name);
+                        return err;
+                }
+                if (after_newline != EOF) {
+                        fclose(fp);
+                        CNL_LOG_ERROR("Read buffer is too small for %s\n",
+                                      file_name);
+                        return err;
+                }
         }
 
         if (buf[read_count - 1] == '\n') {
