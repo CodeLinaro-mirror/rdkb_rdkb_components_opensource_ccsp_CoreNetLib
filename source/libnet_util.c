@@ -16,6 +16,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -50,6 +51,33 @@ static int libnet_parse_unsigned(const char *input, unsigned long maximum,
 
         *output = value;
         return 0;
+}
+
+static int libnet_numeric_token(const char *input)
+{
+        const unsigned char *p = (const unsigned char *)input;
+        int seen = 0;
+
+        if (p == NULL || *p == '\0')
+                return 0;
+        if (*p == '-' || *p == '+') {
+                p++;
+                if (*p == '\0')
+                        return 1;
+        }
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+                p += 2;
+                while (isxdigit(*p)) {
+                        seen = 1;
+                        p++;
+                }
+        } else {
+                while (isdigit(*p)) {
+                        seen = 1;
+                        p++;
+                }
+        }
+        return seen && *p == '\0';
 }
 
 int libnet_connect(struct nl_sock *socket, int proto)
@@ -722,7 +750,7 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 
         if (libnet_parse_unsigned(str_start, UINT32_MAX,
                                   &numeric_val) != 0) {
-                if (*str_start >= '0' && *str_start <= '9') {
+                if (libnet_numeric_token(str_start)) {
                         CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
                         return EINVAL;
                 }

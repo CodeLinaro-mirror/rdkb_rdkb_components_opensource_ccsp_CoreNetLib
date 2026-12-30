@@ -50,11 +50,13 @@ static int cnl_ifname_valid(const char *name)
         const char *p;
 
         if (name == NULL || (len = strlen(name)) == 0 || len >= IFNAMSIZ ||
-            strstr(name, "..") != NULL)
+            strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
                 return 0;
 
         for (p = name; *p != '\0'; p++) {
-                if (!isalnum((unsigned char)*p) && strchr("_.:-", *p) == NULL)
+                if (isspace((unsigned char)*p) ||
+                    iscntrl((unsigned char)*p) ||
+                    strchr("/,=", *p) != NULL)
                         return 0;
         }
         return 1;
