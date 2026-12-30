@@ -674,6 +674,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetMac)
     EXPECT_EQ(17, strlen(mac18));
     EXPECT_EQ('\0', mac18[17]);
     memset(mac17, 'x', sizeof(mac17));
+    EXPECT_NE(0, interface_get_mac(interfaceName.c_str(), NULL, sizeof(mac18)));
     EXPECT_NE(0, interface_get_mac(interfaceName.c_str(), mac17, sizeof(mac17)));
     for (char value : mac17)
         EXPECT_EQ('x', value);
