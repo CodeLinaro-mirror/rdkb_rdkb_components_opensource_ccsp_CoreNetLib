@@ -703,6 +703,9 @@ TEST(FileReadTest, PreservesTrailingNewlines)
     ASSERT_EQ(0, close_result);
     EXPECT_EQ(CNL_STATUS_SUCCESS, file_read(path, output, sizeof(output)));
     EXPECT_EQ(0, memcmp(output, contents, sizeof(contents) - 1));
+    char prefix[4] = {0};
+    EXPECT_EQ(CNL_STATUS_SUCCESS, file_read(path, prefix, sizeof(prefix)));
+    EXPECT_EQ(0, memcmp(prefix, contents, sizeof(prefix)));
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
