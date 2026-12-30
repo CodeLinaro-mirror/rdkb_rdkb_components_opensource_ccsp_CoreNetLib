@@ -21,6 +21,7 @@
 #if !defined(_LINUX_IF_H) && !defined(_NET_IF_H)
 #include <net/if.h>
 #endif
+#include <ctype.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -44,24 +45,39 @@
 #endif
 
 /*H001*/
-static inline int cnl_config_token_valid(const char *token)
+static inline int cnl_config_token_valid_n(const char *token, size_t limit,
+                                          int limited, int interface_field)
 {
         const unsigned char *p = (const unsigned char *)token;
+        size_t i = 0;
 
-        if (p == NULL || *p == '\0')
+        if (p == NULL)
                 return 0;
+        if (limited && limit == 0)
+                return 1;
 
-        while (*p != '\0') {
-                if ((*p >= '0' && *p <= '9') ||
-                    (*p >= 'A' && *p <= 'Z') ||
-                    (*p >= 'a' && *p <= 'z') ||
-                    strchr("_.:/-+@", *p) != NULL) {
-                        p++;
-                        continue;
+        while (!limited || i < limit) {
+                unsigned char c = p[i];
+                if (c == '\0')
+                        return i != 0 &&
+                               !(interface_field &&
+                                 ((i == 1 && p[0] == '.') ||
+                                  (i == 2 && p[0] == '.' && p[1] == '.')));
+                if (interface_field) {
+                        if (isspace(c) || iscntrl(c) || c == '/')
+                                return 0;
+                } else if (!isdigit(c) && !isalpha(c) &&
+                           strchr("_.:/-+@", c) == NULL) {
+                        return 0;
                 }
-                return 0;
+                i++;
         }
-        return 1;
+        return i != 0;
+}
+
+static inline int cnl_config_token_valid(const char *token)
+{
+        return cnl_config_token_valid_n(token, 0, 0, 0);
 }
 
 static inline int cnl_config_format(char *output, size_t output_size,
@@ -97,6 +113,7 @@ static inline int cnl_config_format(char *output, size_t output_size,
                         CNL_LENGTH_T
                 } length = CNL_LENGTH_DEFAULT;
 
+                int precision = -1;
                 p++;
                 if (*p == '%') {
                         if (used + 1 >= output_size)
@@ -111,8 +128,11 @@ static inline int cnl_config_format(char *output, size_t output_size,
                         p++;
                 if (*p == '.') {
                         p++;
-                        while (*p >= '0' && *p <= '9')
+                        precision = 0;
+                        while (*p >= '0' && *p <= '9') {
+                                precision = precision * 10 + (*p - '0');
                                 p++;
+                        }
                 }
 
                 if (*p == 'h') {
@@ -144,7 +164,18 @@ static inline int cnl_config_format(char *output, size_t output_size,
 
                 if (*p == 's') {
                         const char *value = va_arg(args, const char *);
-                        if (!cnl_config_token_valid(value))
+                        int interface_field =
+                                (used >= 4 &&
+                                 memcmp(output + used - 4, "dev ", 4) == 0) ||
+                                (used >= 4 &&
+                                 memcmp(output + used - 4, "iif ", 4) == 0) ||
+                                (used >= 4 &&
+                                 memcmp(output + used - 4, "oif ", 4) == 0);
+                        if (length != CNL_LENGTH_DEFAULT ||
+                            !cnl_config_token_valid_n(
+                                    value,
+                                    precision >= 0 ? (size_t)precision : 0,
+                                    precision >= 0, interface_field))
                                 goto invalid;
                         written = snprintf(output + used, output_size - used,
                                            spec, value);
